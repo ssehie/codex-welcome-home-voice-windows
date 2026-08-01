@@ -1,0 +1,83 @@
+# Example Home Assistant package only. Replace every entity and endpoint.
+# Install under packages/ after enabling homeassistant.packages; do not paste
+# this whole file into automations.yaml.
+# This example requires:
+# - person.example_user
+# - device_tracker.example_phone_wifi
+# - input_boolean.codex_welcome_voice_enabled
+# - rest_command.start_codex_voice_windows
+
+input_boolean:
+  codex_welcome_voice_enabled:
+    name: Codex Welcome Voice Enabled
+    icon: mdi:microphone
+
+input_datetime:
+  codex_welcome_voice_last_started:
+    name: Codex Welcome Voice Last Started
+    has_date: true
+    has_time: true
+
+rest_command:
+  start_codex_voice_windows:
+    url: "https://WINDOWS-PC-HOSTNAME:8765/start-codex-voice"
+    method: POST
+    headers:
+      Authorization: !secret codex_voice_authorization_header
+    content_type: "application/json"
+    payload: '{"source":"home-assistant","action":"start_voice"}'
+
+script:
+  start_codex_welcome_voice:
+    alias: Start Codex Welcome Voice
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.codex_welcome_voice_enabled
+        state: "on"
+      - condition: template
+        value_template: >-
+          {{ (as_timestamp(now()) -
+              as_timestamp(states('input_datetime.codex_welcome_voice_last_started'), 0)) > 900 }}
+      - service: rest_command.start_codex_voice_windows
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.codex_welcome_voice_last_started
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+
+automation:
+  - alias: Codex Welcome Home Voice Windows
+    id: codex_welcome_home_voice_windows
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: person.example_user
+        to: "home"
+        for: "00:00:30"
+    condition:
+      - condition: state
+        entity_id: device_tracker.example_phone_wifi
+        state: "home"
+      - condition: time
+        after: "07:00:00"
+        before: "22:30:00"
+      - condition: state
+        entity_id: input_boolean.codex_welcome_voice_enabled
+        state: "on"
+    action:
+      - delay: "00:00:10"
+      # Recheck every arrival gate after the delay so stale state cannot start Voice.
+      - condition: state
+        entity_id: person.example_user
+        state: "home"
+      - condition: state
+        entity_id: device_tracker.example_phone_wifi
+        state: "home"
+      - condition: time
+        after: "07:00:00"
+        before: "22:30:00"
+      - condition: state
+        entity_id: input_boolean.codex_welcome_voice_enabled
+        state: "on"
+      - service: script.start_codex_welcome_voice
